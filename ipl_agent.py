@@ -1,8 +1,12 @@
-"""Offline IPL Dataset Q&A Agent.
+"""IPL Dataset Q&A Agent.
 
 Loads `IPL Dataset.csv` into an indexed Pandas DataFrame and an in-memory
 SQLite database (`deliveries` table) to answer natural-language cricket
-questions and read-only SQL queries without requiring any external LLM or API key.
+questions and read-only SQL queries. Optionally uses a local Ollama LLM for
+Text-to-SQL generation and answer summarization.
+
+If the CSV is not found locally, it is automatically downloaded from the
+GitHub Release asset URL.
 """
 
 from __future__ import annotations
@@ -15,11 +19,62 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pandas as pd
+import requests as _requests
 
 from ollama_client import DEFAULT_OLLAMA_URL, OllamaClient
 
+# When running as a PyInstaller bundle, data is in sys._MEIPASS
 BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_CSV_PATH = os.path.join(BASE_DIR, "IPL Dataset.csv")
+
+# GitHub Release asset URL for auto-download when CSV is missing
+_CSV_DOWNLOAD_URL = (
+    "https://github.com/gurtej9602/crimod/releases/download/v1.0.0/IPL.Dataset.csv"
+)
+
+
+def _ensure_csv(csv_path: str) -> str:
+    """Return csv_path if it exists; otherwise download it from GitHub Releases."""
+    if os.path.isfile(csv_path):
+        return csv_path
+
+    # Fallback: look next to the script / cwd
+    local_candidates = [
+        os.path.join(os.getcwd(), "IPL Dataset.csv"),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "IPL Dataset.csv"),
+    ]
+    for candidate in local_candidates:
+        if os.path.isfile(candidate):
+            return candidate
+
+    # Auto-download from GitHub Releases
+    dest = os.path.join(os.path.expanduser("~"), ".crimod", "IPL Dataset.csv")
+    if os.path.isfile(dest):
+        return dest
+
+    print(f"IPL Dataset not found locally. Downloading from GitHub Releases...")
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    try:
+        with _requests.get(_CSV_DOWNLOAD_URL, stream=True, timeout=120) as r:
+            r.raise_for_status()
+            total = int(r.headers.get("Content-Length", 0))
+            downloaded = 0
+            with open(dest, "wb") as f:
+                for chunk in r.iter_content(chunk_size=1024 * 256):
+                    f.write(chunk)
+                    downloaded += len(chunk)
+                    if total:
+                        pct = downloaded * 100 // total
+                        print(f"\r  Downloading... {pct}%", end="", flush=True)
+        print(f"\n  Saved to: {dest}")
+        return dest
+    except Exception as exc:
+        raise FileNotFoundError(
+            f"Could not find or download IPL Dataset.csv.\n"
+            f"Download error: {exc}\n"
+            f"Please manually place 'IPL Dataset.csv' in:\n  {os.path.dirname(dest)}\n"
+            f"or the current directory, and re-run."
+        ) from exc
 
 # Dismissals credited to the bowler
 BOWLER_WICKET_TYPES = frozenset(
@@ -181,6 +236,7 @@ class IPLDatasetAgent:
     """Offline natural-language and SQL query agent for `IPL Dataset.csv`."""
 
     def __init__(self, csv_path: str = DEFAULT_CSV_PATH) -> None:
+        csv_path = _ensure_csv(csv_path)
         if not os.path.exists(csv_path):
             raise FileNotFoundError(f"Dataset not found at: {csv_path}")
         self.csv_path = csv_path

@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name = "crimod"
+version = "1.0.0"
+description = "IPL cricket Q&A agent powered by local Ollama LLM + offline Pandas/SQLite engine"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+keywords = ["ipl", "cricket", "llm", "ollama", "data-analysis"]
+dependencies = [
+    "pandas>=2.0.0",
+    "requests>=2.31.0",
+    "streamlit>=1.35.0",
+]
+
+[project.scripts]
+crimod = "cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["*"]
+exclude = ["build*", "dist*", "*.egg-info*"]
+
+[tool.setuptools.package-data]
+"*" = ["*.csv"]
